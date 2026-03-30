@@ -31,7 +31,13 @@ import type { StubMapping } from "@/types/wiremock";
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 const URL_TYPES = ["urlPath", "url", "urlPattern", "urlPathPattern"] as const;
-const RESPONSE_TYPES = ["inline", "file"] as const;
+const RESPONSE_TYPES = ["inline", "file", "proxy"] as const;
+
+const RESPONSE_TYPE_DESCRIPTIONS: Record<typeof RESPONSE_TYPES[number], string> = {
+  inline: "Return a response body typed directly in the editor",
+  file: "Return the contents of a file from the __files/ directory",
+  proxy: "Forward the request to another server and return its response",
+};
 const COMMON_CONTENT_TYPES = [
   "application/json",
   "application/xml",
@@ -55,6 +61,7 @@ const formSchema = z.object({
   responseBody: z.string().optional(),
   responseBodyFileName: z.string().optional(),
   responseContentType: z.string().optional(),
+  responseProxyBaseUrl: z.string().optional(),
 });
 
 /** Input type (what the form fields hold — defaults are optional). */
@@ -76,7 +83,11 @@ function mappingToForm(mapping: StubMapping | null): Partial<FormInput> {
     return { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseType: "inline", responseContentType: "application/json" };
   }
   const urlType = (URL_TYPES.find((t) => mapping.request[t]) ?? "urlPath") as typeof URL_TYPES[number];
-  const responseType: typeof RESPONSE_TYPES[number] = mapping.response?.bodyFileName ? "file" : "inline";
+  const responseType: typeof RESPONSE_TYPES[number] = mapping.response?.proxyBaseUrl
+    ? "proxy"
+    : mapping.response?.bodyFileName
+    ? "file"
+    : "inline";
   return {
     name: mapping.name,
     priority: mapping.priority,
@@ -88,14 +99,28 @@ function mappingToForm(mapping: StubMapping | null): Partial<FormInput> {
     responseBody: mapping.response?.body ?? "",
     responseBodyFileName: mapping.response?.bodyFileName ?? "",
     responseContentType: mapping.response?.headers?.["Content-Type"] ?? "application/json",
+    responseProxyBaseUrl: mapping.response?.proxyBaseUrl ?? "",
   };
 }
 
 /** Converts form values to a partial StubMapping. */
 function formToMapping(values: FormValues, existing: StubMapping | null): Partial<StubMapping> {
-  const responseBody = values.responseType === "inline"
-    ? { body: values.responseBody || undefined }
-    : { bodyFileName: values.responseBodyFileName || undefined };
+  let response: StubMapping["response"];
+
+  if (values.responseType === "proxy") {
+    response = { proxyBaseUrl: values.responseProxyBaseUrl || undefined };
+  } else {
+    const bodyField = values.responseType === "file"
+      ? { bodyFileName: values.responseBodyFileName || undefined }
+      : { body: values.responseBody || undefined };
+    response = {
+      status: values.responseStatus,
+      ...bodyField,
+      headers: values.responseContentType
+        ? { "Content-Type": values.responseContentType }
+        : undefined,
+    };
+  }
 
   return {
     ...(existing?.id ? { id: existing.id, uuid: existing.uuid } : {}),
@@ -105,13 +130,7 @@ function formToMapping(values: FormValues, existing: StubMapping | null): Partia
       method: values.method === "ANY" ? undefined : values.method,
       [values.urlType]: values.urlValue,
     },
-    response: {
-      status: values.responseStatus,
-      ...responseBody,
-      headers: values.responseContentType
-        ? { "Content-Type": values.responseContentType }
-        : undefined,
-    },
+    response,
   };
 }
 
@@ -257,21 +276,23 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
               <Separator className="my-4" />
 
               {/* Response section */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label>Response Status</Label>
-                  <Input {...register("responseStatus")} type="number" />
+              {responseType !== "proxy" && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <Label>Response Status</Label>
+                    <Input {...register("responseStatus")} type="number" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Content-Type</Label>
+                    <ComboInput
+                      value={watch("responseContentType") ?? ""}
+                      onChange={(v) => setValue("responseContentType", v)}
+                      options={COMMON_CONTENT_TYPES}
+                      placeholder="application/json"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <Label>Content-Type</Label>
-                  <ComboInput
-                    value={watch("responseContentType") ?? ""}
-                    onChange={(v) => setValue("responseContentType", v)}
-                    options={COMMON_CONTENT_TYPES}
-                    placeholder="application/json"
-                  />
-                </div>
-              </div>
+              )}
 
               <div className="space-y-1 mt-4">
                 <Label>Response Body</Label>
@@ -287,10 +308,11 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      {t === "inline" ? "Inline" : "File"}
+                      {t.charAt(0).toUpperCase() + t.slice(1)}
                     </button>
                   ))}
                 </div>
+                <p className="text-xs text-muted-foreground">{RESPONSE_TYPE_DESCRIPTIONS[responseType]}</p>
               </div>
 
               {responseType === "inline" && (
@@ -300,6 +322,17 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                     rows={6}
                     placeholder='{"key": "value"}'
                     className="font-mono text-sm"
+                  />
+                </div>
+              )}
+
+              {responseType === "proxy" && (
+                <div className="mt-2">
+                  <Label>Proxy Base URL</Label>
+                  <Input
+                    {...register("responseProxyBaseUrl")}
+                    placeholder="https://api.example.com"
+                    className="mt-1"
                   />
                 </div>
               )}
