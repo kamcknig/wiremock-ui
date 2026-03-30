@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FilePlus } from "lucide-react";
+import { FilePlus, RefreshCw } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -175,7 +175,7 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
 
   const responseType = watch("responseType");
 
-  const { data: files = [] } = useQuery({
+  const { data: files = [], refetch: refetchFiles, isFetching: isRefetchingFiles } = useQuery({
     queryKey: ["files"],
     queryFn: listFiles,
     enabled: open,
@@ -395,7 +395,15 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
+                      onClick={() => refetchFiles()}
+                      disabled={isRefetchingFiles}
+                      aria-label="Refresh file list"
+                    >
+                      <RefreshCw className={`h-4 w-4 ${isRefetchingFiles ? "animate-spin" : ""}`} />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
                       onClick={handlePickFile}
                       disabled={uploadMutation.isPending}
                     >
