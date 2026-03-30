@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { FilePlus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Separator } from "@/components/ui/separator";
 import {
   Select,
   SelectContent,
@@ -22,10 +26,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ComboInput } from "@/components/ui/combo-input";
+import { listFiles, putFile } from "@/api/files";
 import type { StubMapping } from "@/types/wiremock";
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 const URL_TYPES = ["urlPath", "url", "urlPattern", "urlPathPattern"] as const;
+const RESPONSE_TYPES = ["inline", "file"] as const;
 const COMMON_CONTENT_TYPES = [
   "application/json",
   "application/xml",
@@ -44,8 +50,10 @@ const formSchema = z.object({
   method: z.string().default("ANY"),
   urlType: z.enum(URL_TYPES).default("urlPath"),
   urlValue: z.string().min(1, "URL is required"),
+  responseType: z.enum(RESPONSE_TYPES).default("inline"),
   responseStatus: z.coerce.number().int().min(100).max(599).default(200),
   responseBody: z.string().optional(),
+  responseBodyFileName: z.string().optional(),
   responseContentType: z.string().optional(),
 });
 
@@ -63,23 +71,32 @@ interface MappingEditorProps {
 }
 
 /** Converts a StubMapping to form values. */
-function mappingToForm(mapping: StubMapping | null): Partial<FormValues> {
-  if (!mapping || !mapping.request) return { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseContentType: "application/json" };
+function mappingToForm(mapping: StubMapping | null): Partial<FormInput> {
+  if (!mapping || !mapping.request) {
+    return { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseType: "inline", responseContentType: "application/json" };
+  }
   const urlType = (URL_TYPES.find((t) => mapping.request[t]) ?? "urlPath") as typeof URL_TYPES[number];
+  const responseType: typeof RESPONSE_TYPES[number] = mapping.response?.bodyFileName ? "file" : "inline";
   return {
     name: mapping.name,
     priority: mapping.priority,
     method: mapping.request.method ?? "ANY",
     urlType,
     urlValue: mapping.request[urlType] ?? "",
+    responseType,
     responseStatus: mapping.response?.status ?? 200,
     responseBody: mapping.response?.body ?? "",
+    responseBodyFileName: mapping.response?.bodyFileName ?? "",
     responseContentType: mapping.response?.headers?.["Content-Type"] ?? "application/json",
   };
 }
 
 /** Converts form values to a partial StubMapping. */
 function formToMapping(values: FormValues, existing: StubMapping | null): Partial<StubMapping> {
+  const responseBody = values.responseType === "inline"
+    ? { body: values.responseBody || undefined }
+    : { bodyFileName: values.responseBodyFileName || undefined };
+
   return {
     ...(existing?.id ? { id: existing.id, uuid: existing.uuid } : {}),
     name: values.name || undefined,
@@ -90,7 +107,7 @@ function formToMapping(values: FormValues, existing: StubMapping | null): Partia
     },
     response: {
       status: values.responseStatus,
-      body: values.responseBody || undefined,
+      ...responseBody,
       headers: values.responseContentType
         ? { "Content-Type": values.responseContentType }
         : undefined,
@@ -102,20 +119,42 @@ function formToMapping(values: FormValues, existing: StubMapping | null): Partia
  * Dialog for creating or editing a stub mapping with form and raw JSON tabs.
  */
 export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: MappingEditorProps) {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("form");
   const [jsonValue, setJsonValue] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } =
     useForm<FormInput, unknown, FormValues>({
       resolver: zodResolver(formSchema),
-      defaultValues: { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseContentType: "application/json" },
+      defaultValues: { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseType: "inline", responseContentType: "application/json" },
     });
+
+  const responseType = watch("responseType");
+
+  const { data: files = [] } = useQuery({
+    queryKey: ["files"],
+    queryFn: listFiles,
+    enabled: open,
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: ({ name, content }: { name: string; content: string }) =>
+      putFile(name, content),
+    onSuccess: (_, { name }) => {
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+      setValue("responseBodyFileName", name);
+      toast.success(`File "${name}" uploaded`);
+    },
+    onError: () => toast.error("Failed to upload file"),
+  });
 
   useEffect(() => {
     if (open) {
-      reset(mappingToForm(mapping) as FormValues);
+      reset(mappingToForm(mapping) as FormInput);
       setJsonValue(mapping?.request ? JSON.stringify(mapping, null, 2) : "{}");
       setActiveTab("form");
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }, [open, mapping, reset]);
 
@@ -132,9 +171,22 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
     }
   };
 
+  /** Opens the native file picker and uploads the selected file. */
+  const handlePickFile = () => fileInputRef.current?.click();
+
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      uploadMutation.mutate({ name: file.name, content: reader.result as string });
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {mapping?.id ? "Edit Mapping" : "New Mapping"}
@@ -193,7 +245,7 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1 col-span-1">
+                <div className="space-y-1">
                   <Label>URL Value</Label>
                   <Input {...register("urlValue")} placeholder="/api/path" />
                   {errors.urlValue && (
@@ -202,7 +254,10 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 mt-4">
+              <Separator className="my-4" />
+
+              {/* Response section */}
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label>Response Status</Label>
                   <Input {...register("responseStatus")} type="number" />
@@ -220,13 +275,73 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
 
               <div className="space-y-1 mt-4">
                 <Label>Response Body</Label>
-                <Textarea
-                  {...register("responseBody")}
-                  rows={6}
-                  placeholder='{"key": "value"}'
-                  className="font-mono text-sm"
-                />
+                <div className="flex gap-1 rounded-md border border-input p-1 w-fit">
+                  {RESPONSE_TYPES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setValue("responseType", t)}
+                      className={`px-3 py-1 text-xs rounded font-medium transition-colors capitalize ${
+                        responseType === t
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {t === "inline" ? "Inline" : "File"}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {responseType === "inline" && (
+                <div className="mt-2">
+                  <Textarea
+                    {...register("responseBody")}
+                    rows={6}
+                    placeholder='{"key": "value"}'
+                    className="font-mono text-sm"
+                  />
+                </div>
+              )}
+
+              {responseType === "file" && (
+                <div className="mt-2 space-y-2">
+                  <div className="flex gap-2">
+                    <Select
+                      value={watch("responseBodyFileName") ?? ""}
+                      onValueChange={(v) => v !== null && setValue("responseBodyFileName", v)}
+                    >
+                      <SelectTrigger className="flex-1">
+                        <SelectValue placeholder="Select a file…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {files.length === 0 && (
+                          <div className="px-2 py-1.5 text-sm text-muted-foreground">No files in __files/</div>
+                        )}
+                        {files.map((f) => (
+                          <SelectItem key={f} value={f}>{f}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handlePickFile}
+                      disabled={uploadMutation.isPending}
+                    >
+                      <FilePlus className="h-4 w-4 mr-1" />
+                      {uploadMutation.isPending ? "Uploading…" : "Upload file"}
+                    </Button>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={handleFileSelected}
+                  />
+                </div>
+              )}
             </form>
           </TabsContent>
 
