@@ -4,7 +4,15 @@ import { Plus, Save, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MappingsTable } from "@/components/mappings/mappings-table";
-import { getMappings, deleteMapping, saveMappings, resetMappings } from "@/api/mappings";
+import { MappingEditor } from "@/components/mappings/mapping-editor";
+import {
+  getMappings,
+  createMapping,
+  updateMapping,
+  deleteMapping,
+  saveMappings,
+  resetMappings,
+} from "@/api/mappings";
 import type { StubMapping } from "@/types/wiremock";
 
 /**
@@ -12,11 +20,33 @@ import type { StubMapping } from "@/types/wiremock";
  */
 export default function MappingsPage() {
   const queryClient = useQueryClient();
-  const [_editTarget, setEditTarget] = useState<StubMapping | null>(null);
+  const [editTarget, setEditTarget] = useState<StubMapping | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["mappings"],
     queryFn: getMappings,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (m: Omit<StubMapping, "id" | "uuid">) => createMapping(m),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mapping created");
+      setEditorOpen(false);
+    },
+    onError: () => toast.error("Failed to create mapping"),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, mapping }: { id: string; mapping: Partial<StubMapping> }) =>
+      updateMapping(id, mapping),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mapping updated");
+      setEditorOpen(false);
+    },
+    onError: () => toast.error("Failed to update mapping"),
   });
 
   const deleteMutation = useMutation({
@@ -42,6 +72,14 @@ export default function MappingsPage() {
     },
     onError: () => toast.error("Failed to reset mappings"),
   });
+
+  const handleSave = (mapping: Partial<StubMapping>) => {
+    if (editTarget?.id) {
+      updateMutation.mutate({ id: editTarget.id, mapping });
+    } else {
+      createMutation.mutate(mapping as Omit<StubMapping, "id" | "uuid">);
+    }
+  };
 
   return (
     <div>
@@ -73,7 +111,13 @@ export default function MappingsPage() {
             <Save className="h-4 w-4 mr-1" />
             Save to Disk
           </Button>
-          <Button size="sm" onClick={() => setEditTarget({} as StubMapping)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditTarget(null);
+              setEditorOpen(true);
+            }}
+          >
             <Plus className="h-4 w-4 mr-1" />
             New Mapping
           </Button>
@@ -89,10 +133,21 @@ export default function MappingsPage() {
       {data && (
         <MappingsTable
           mappings={data.mappings}
-          onEdit={setEditTarget}
+          onEdit={(m) => {
+            setEditTarget(m);
+            setEditorOpen(true);
+          }}
           onDelete={(m) => deleteMutation.mutate(m.id)}
         />
       )}
+
+      <MappingEditor
+        mapping={editTarget}
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        onSave={handleSave}
+        isSaving={createMutation.isPending || updateMutation.isPending}
+      />
     </div>
   );
 }
