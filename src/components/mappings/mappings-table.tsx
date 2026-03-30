@@ -12,6 +12,7 @@ import { Pencil, Trash2, ArrowUpDown, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Table,
   TableBody,
@@ -71,16 +72,35 @@ export function MappingsTable({ mappings, savingId, onEdit, onDelete, onSave }: 
       id: "label",
       header: "Name / URL",
       accessorFn: getMappingLabel,
-      cell: ({ row }) => (
-        <div>
-          <p className="font-medium">{getMappingLabel(row.original)}</p>
-          {row.original.name && (
-            <p className="text-xs text-muted-foreground">
-              {getMappingUrl(row.original)}
-            </p>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const inMemoryOnly = row.original.persistent !== true;
+        return (
+          <div>
+            <div className="flex items-center gap-2">
+              <p className="font-medium">{getMappingLabel(row.original)}</p>
+              {inMemoryOnly && (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Badge variant="outline" className="text-amber-500 border-amber-500/50 cursor-default">
+                        memory only
+                      </Badge>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      This mapping has not been saved to disk and will be lost on reset.
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
+            </div>
+            {row.original.name && (
+              <p className="text-xs text-muted-foreground">
+                {getMappingUrl(row.original)}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: "method",
