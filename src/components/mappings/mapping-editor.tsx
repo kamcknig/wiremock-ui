@@ -37,7 +37,10 @@ const formSchema = z.object({
   responseContentType: z.string().optional(),
 });
 
-type FormValues = z.infer<typeof formSchema>;
+/** Input type (what the form fields hold — defaults are optional). */
+type FormInput = z.input<typeof formSchema>;
+/** Output type (what handleSubmit receives after Zod coercion/defaults). */
+type FormValues = z.output<typeof formSchema>;
 
 interface MappingEditorProps {
   mapping: StubMapping | null;
@@ -91,7 +94,7 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
   const [jsonValue, setJsonValue] = useState("");
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } =
-    useForm<FormValues>({
+    useForm<FormInput, unknown, FormValues>({
       resolver: zodResolver(formSchema),
       defaultValues: { method: "ANY", urlType: "urlPath", responseStatus: 200, priority: 1, responseContentType: "application/json" },
     });
@@ -149,8 +152,8 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                 <div className="space-y-1">
                   <Label>Method</Label>
                   <Select
-                    value={watch("method")}
-                    onValueChange={(v) => setValue("method", v)}
+                    value={watch("method") ?? "ANY"}
+                    onValueChange={(v) => v !== null && setValue("method", v)}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -165,8 +168,8 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                 <div className="space-y-1">
                   <Label>URL Match Type</Label>
                   <Select
-                    value={watch("urlType")}
-                    onValueChange={(v) => setValue("urlType", v as typeof URL_TYPES[number])}
+                    value={watch("urlType") ?? "urlPath"}
+                    onValueChange={(v) => v !== null && setValue("urlType", v as typeof URL_TYPES[number])}
                   >
                     <SelectTrigger>
                       <SelectValue />
