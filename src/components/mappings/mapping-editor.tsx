@@ -21,10 +21,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ComboInput } from "@/components/ui/combo-input";
 import type { StubMapping } from "@/types/wiremock";
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 const URL_TYPES = ["urlPath", "url", "urlPattern", "urlPathPattern"] as const;
+const COMMON_CONTENT_TYPES = [
+  "application/json",
+  "application/xml",
+  "application/x-www-form-urlencoded",
+  "application/octet-stream",
+  "text/plain",
+  "text/html",
+  "text/xml",
+  "text/csv",
+  "multipart/form-data",
+];
 
 const formSchema = z.object({
   name: z.string().optional(),
@@ -197,7 +209,12 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                 </div>
                 <div className="space-y-1">
                   <Label>Content-Type</Label>
-                  <Input {...register("responseContentType")} placeholder="application/json" />
+                  <ComboInput
+                    value={watch("responseContentType") ?? ""}
+                    onChange={(v) => setValue("responseContentType", v)}
+                    options={COMMON_CONTENT_TYPES}
+                    placeholder="application/json"
+                  />
                 </div>
               </div>
 
