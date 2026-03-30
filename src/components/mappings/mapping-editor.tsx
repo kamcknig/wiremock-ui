@@ -38,6 +38,29 @@ const RESPONSE_TYPE_DESCRIPTIONS: Record<typeof RESPONSE_TYPES[number], string> 
   file: "Return the contents of a file from the __files/ directory",
   proxy: "Forward the request to another server and return its response",
 };
+const COMMON_STATUS_CODES = [
+  "200 OK",
+  "201 Created",
+  "202 Accepted",
+  "204 No Content",
+  "301 Moved Permanently",
+  "302 Found",
+  "304 Not Modified",
+  "400 Bad Request",
+  "401 Unauthorized",
+  "403 Forbidden",
+  "404 Not Found",
+  "405 Method Not Allowed",
+  "409 Conflict",
+  "410 Gone",
+  "422 Unprocessable Entity",
+  "429 Too Many Requests",
+  "500 Internal Server Error",
+  "502 Bad Gateway",
+  "503 Service Unavailable",
+  "504 Gateway Timeout",
+];
+
 const COMMON_CONTENT_TYPES = [
   "application/json",
   "application/xml",
@@ -124,6 +147,7 @@ function formToMapping(values: FormValues, existing: StubMapping | null): Partia
 
   return {
     ...(existing?.id ? { id: existing.id, uuid: existing.uuid } : {}),
+    persistent: false,
     name: values.name || undefined,
     priority: values.priority || undefined,
     request: {
@@ -205,7 +229,7 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {mapping?.id ? "Edit Mapping" : "New Mapping"}
@@ -249,7 +273,7 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>URL Match Type</Label>
+                  <Label>Match Type</Label>
                   <Select
                     value={watch("urlType") ?? "urlPath"}
                     onValueChange={(v) => v !== null && setValue("urlType", v as typeof URL_TYPES[number])}
@@ -280,7 +304,19 @@ export function MappingEditor({ mapping, open, onClose, onSave, isSaving }: Mapp
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <Label>Response Status</Label>
-                    <Input {...register("responseStatus")} type="number" />
+                    <Select
+                      value={String(watch("responseStatus") ?? "200")}
+                      onValueChange={(v) => v !== null && setValue("responseStatus", Number(v) as never)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {COMMON_STATUS_CODES.map((s) => (
+                          <SelectItem key={s} value={s.split(" ")[0]}>{s}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <Label>Content-Type</Label>
