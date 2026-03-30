@@ -8,7 +8,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { Pencil, Trash2, ArrowUpDown } from "lucide-react";
+import { Pencil, Trash2, ArrowUpDown, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -24,8 +24,10 @@ import type { StubMapping } from "@/types/wiremock";
 
 interface MappingsTableProps {
   mappings: StubMapping[];
+  savingId: string | null;
   onEdit: (mapping: StubMapping) => void;
   onDelete: (mapping: StubMapping) => void;
+  onSave: (mapping: StubMapping) => void;
 }
 
 /** Returns the primary URL identifier for a mapping. */
@@ -42,7 +44,7 @@ function getMappingLabel(mapping: StubMapping): string {
 /**
  * Sortable, filterable table of WireMock stub mappings.
  */
-export function MappingsTable({ mappings, onEdit, onDelete }: MappingsTableProps) {
+export function MappingsTable({ mappings, savingId, onEdit, onDelete, onSave }: MappingsTableProps) {
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -110,26 +112,39 @@ export function MappingsTable({ mappings, onEdit, onDelete }: MappingsTableProps
     {
       id: "actions",
       header: "",
-      cell: ({ row }) => (
-        <div className="flex gap-1 justify-end">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onEdit(row.original)}
-            aria-label="Edit mapping"
-          >
-            <Pencil className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onDelete(row.original)}
-            aria-label="Delete mapping"
-          >
-            <Trash2 className="h-4 w-4 text-destructive" />
-          </Button>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const isSaved = row.original.persistent === true;
+        const isSaving = savingId === row.original.id;
+        return (
+          <div className="flex gap-1 justify-end">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onSave(row.original)}
+              disabled={isSaved || isSaving}
+              aria-label={isSaved ? "Mapping saved to disk" : "Save mapping to disk"}
+            >
+              <Save className={`h-4 w-4 ${isSaved ? "text-muted-foreground/40" : "text-amber-500"}`} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onEdit(row.original)}
+              aria-label="Edit mapping"
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onDelete(row.original)}
+              aria-label="Delete mapping"
+            >
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 

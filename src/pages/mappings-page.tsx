@@ -12,6 +12,7 @@ import {
   updateMapping,
   deleteMapping,
   saveMappings,
+  saveSingleMapping,
   resetMappings,
 } from "@/api/mappings";
 import type { StubMapping } from "@/types/wiremock";
@@ -65,8 +66,21 @@ export default function MappingsPage() {
 
   const saveMutation = useMutation({
     mutationFn: saveMappings,
-    onSuccess: () => toast.success("Mappings saved to disk"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mappings saved to disk");
+    },
     onError: () => toast.error("Failed to save mappings"),
+  });
+
+  const saveSingleMutation = useMutation({
+    mutationFn: ({ id, mapping }: { id: string; mapping: StubMapping }) =>
+      saveSingleMapping(id, mapping),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mapping saved to disk");
+    },
+    onError: () => toast.error("Failed to save mapping"),
   });
 
   const resetMutation = useMutation({
@@ -138,6 +152,7 @@ export default function MappingsPage() {
       {data && (
         <MappingsTable
           mappings={data.mappings}
+          savingId={saveSingleMutation.isPending ? saveSingleMutation.variables?.id ?? null : null}
           onEdit={(m) => {
             setEditTarget(m);
             setEditorOpen(true);
@@ -146,6 +161,7 @@ export default function MappingsPage() {
             deleteTargetLabelRef.current = m.name ?? m.request?.urlPath ?? "mapping";
             setDeleteTarget(m);
           }}
+          onSave={(m) => saveSingleMutation.mutate({ id: m.id, mapping: m })}
         />
       )}
 
