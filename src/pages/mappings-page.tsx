@@ -1,10 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Plus, Save, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MappingsTable } from "@/components/mappings/mappings-table";
 import { MappingEditor } from "@/components/mappings/mapping-editor";
+import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import {
   getMappings,
   createMapping,
@@ -22,6 +23,10 @@ export default function MappingsPage() {
   const queryClient = useQueryClient();
   const [editTarget, setEditTarget] = useState<StubMapping | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<StubMapping | null>(null);
+  // Keeps the label stable during the dialog close animation so it doesn't
+  // flash to the fallback text while deleteTarget is being cleared.
+  const deleteTargetLabelRef = useRef<string>("");
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["mappings"],
@@ -137,7 +142,10 @@ export default function MappingsPage() {
             setEditTarget(m);
             setEditorOpen(true);
           }}
-          onDelete={(m) => deleteMutation.mutate(m.id)}
+          onDelete={(m) => {
+            deleteTargetLabelRef.current = m.name ?? m.request?.urlPath ?? "mapping";
+            setDeleteTarget(m);
+          }}
         />
       )}
 
@@ -147,6 +155,17 @@ export default function MappingsPage() {
         onClose={() => setEditorOpen(false)}
         onSave={handleSave}
         isSaving={createMutation.isPending || updateMutation.isPending}
+      />
+
+      <ConfirmDeleteDialog
+        open={!!deleteTarget}
+        title={`Delete "${deleteTargetLabelRef.current}"?`}
+        description="This will permanently remove the stub from WireMock."
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );
