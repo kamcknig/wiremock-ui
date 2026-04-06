@@ -231,7 +231,11 @@ export default function MappingsPage() {
             deleteTargetLabelRef.current = m.name ?? m.request?.urlPath ?? "mapping";
             setDeleteTarget(m);
           }}
-          onSave={(m) => saveSingleMutation.mutate({ id: m.id, mapping: m })}
+          onSave={(m) => {
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+            const { disabled, ...stub } = m;
+            saveSingleMutation.mutate({ id: stub.id, mapping: stub });
+          }}
           onToggle={handleToggle}
         />
       )}
