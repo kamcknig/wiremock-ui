@@ -8,7 +8,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { Pencil, Trash2, ArrowUpDown, Save } from "lucide-react";
+import { Pencil, Trash2, ArrowUpDown, Save, PowerOff, Power } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -21,35 +21,37 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { StubMapping } from "@/types/wiremock";
+import type { DisplayMapping } from "@/types/wiremock";
 
 interface MappingsTableProps {
-  mappings: StubMapping[];
+  mappings: DisplayMapping[];
   savingId: string | null;
-  onEdit: (mapping: StubMapping) => void;
-  onDelete: (mapping: StubMapping) => void;
-  onSave: (mapping: StubMapping) => void;
+  togglingId: string | null;
+  onEdit: (mapping: DisplayMapping) => void;
+  onDelete: (mapping: DisplayMapping) => void;
+  onSave: (mapping: DisplayMapping) => void;
+  onToggle: (mapping: DisplayMapping) => void;
 }
 
 /** Returns the primary URL identifier for a mapping. */
-function getMappingUrl(mapping: StubMapping): string {
+function getMappingUrl(mapping: DisplayMapping): string {
   const r = mapping.request;
   return r.url ?? r.urlPath ?? r.urlPattern ?? r.urlPathPattern ?? "(any)";
 }
 
 /** Returns a display label for a mapping (name or URL). */
-function getMappingLabel(mapping: StubMapping): string {
+function getMappingLabel(mapping: DisplayMapping): string {
   return mapping.name ?? getMappingUrl(mapping);
 }
 
 /**
  * Sortable, filterable table of WireMock stub mappings.
  */
-export function MappingsTable({ mappings, savingId, onEdit, onDelete, onSave }: MappingsTableProps) {
+export function MappingsTable({ mappings, savingId, togglingId, onEdit, onDelete, onSave, onToggle }: MappingsTableProps) {
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  const columns: ColumnDef<StubMapping>[] = [
+  const columns: ColumnDef<DisplayMapping>[] = [
     {
       accessorKey: "priority",
       header: ({ column }) => (
@@ -73,11 +75,17 @@ export function MappingsTable({ mappings, savingId, onEdit, onDelete, onSave }: 
       header: "Name / URL",
       accessorFn: getMappingLabel,
       cell: ({ row }) => {
-        const inMemoryOnly = row.original.persistent !== true;
+        const isDisabled = row.original.disabled === true;
+        const inMemoryOnly = !isDisabled && row.original.persistent !== true;
         return (
-          <div>
+          <div className={isDisabled ? "opacity-50" : ""}>
             <div className="flex items-center gap-2">
               <p className="font-medium">{getMappingLabel(row.original)}</p>
+              {isDisabled && (
+                <Badge variant="outline" className="text-muted-foreground border-muted-foreground/50 cursor-default">
+                  disabled
+                </Badge>
+              )}
               {inMemoryOnly && (
                 <TooltipProvider>
                   <Tooltip>
@@ -133,27 +141,51 @@ export function MappingsTable({ mappings, savingId, onEdit, onDelete, onSave }: 
       id: "actions",
       header: "",
       cell: ({ row }) => {
+        const isDisabled = row.original.disabled === true;
         const isSaved = row.original.persistent === true;
         const isSaving = savingId === row.original.id;
+        const isToggling = togglingId === row.original.id;
         return (
           <div className="flex gap-1 justify-end">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onSave(row.original)}
-              disabled={isSaved || isSaving}
-              aria-label={isSaved ? "Mapping saved to disk" : "Save mapping to disk"}
-            >
-              <Save className={`h-4 w-4 ${isSaved ? "text-muted-foreground/40" : "text-amber-500"}`} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onEdit(row.original)}
-              aria-label="Edit mapping"
-            >
-              <Pencil className="h-4 w-4" />
-            </Button>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onToggle(row.original)}
+                    disabled={isToggling}
+                    aria-label={isDisabled ? "Enable mapping" : "Disable mapping"}
+                  >
+                    {isDisabled
+                      ? <Power className="h-4 w-4 text-green-500" />
+                      : <PowerOff className="h-4 w-4 text-muted-foreground" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{isDisabled ? "Enable" : "Disable"}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            {!isDisabled && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => onSave(row.original)}
+                  disabled={isSaved || isSaving}
+                  aria-label={isSaved ? "Mapping saved to disk" : "Save mapping to disk"}
+                >
+                  <Save className={`h-4 w-4 ${isSaved ? "text-muted-foreground/40" : "text-amber-500"}`} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => onEdit(row.original)}
+                  aria-label="Edit mapping"
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+              </>
+            )}
             <Button
               variant="ghost"
               size="icon"

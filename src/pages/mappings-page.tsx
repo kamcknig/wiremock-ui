@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 import { Plus, Save, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,24 @@ import {
   saveSingleMapping,
   resetMappings,
 } from "@/api/mappings";
-import type { StubMapping } from "@/types/wiremock";
+import type { StubMapping, DisplayMapping } from "@/types/wiremock";
+
+const DISABLED_MAPPINGS_KEY = "wiremock-ui:disabled-mappings";
+
+/** Loads disabled mappings from localStorage. */
+function loadDisabledMappings(): StubMapping[] {
+  try {
+    const raw = localStorage.getItem(DISABLED_MAPPINGS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Saves disabled mappings to localStorage. */
+function saveDisabledMappings(mappings: StubMapping[]) {
+  localStorage.setItem(DISABLED_MAPPINGS_KEY, JSON.stringify(mappings));
+}
 
 /**
  * Page for listing and managing WireMock stub mappings.
@@ -24,10 +41,17 @@ export default function MappingsPage() {
   const queryClient = useQueryClient();
   const [editTarget, setEditTarget] = useState<StubMapping | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<StubMapping | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DisplayMapping | null>(null);
+  const [disabledMappings, setDisabledMappings] = useState<StubMapping[]>(loadDisabledMappings);
   // Keeps the label stable during the dialog close animation so it doesn't
   // flash to the fallback text while deleteTarget is being cleared.
   const deleteTargetLabelRef = useRef<string>("");
+
+  /** Persists disabled mappings to both state and localStorage. */
+  const updateDisabledMappings = useCallback((mappings: StubMapping[]) => {
+    setDisabledMappings(mappings);
+    saveDisabledMappings(mappings);
+  }, []);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["mappings"],
@@ -92,6 +116,44 @@ export default function MappingsPage() {
     onError: () => toast.error("Failed to reset mappings"),
   });
 
+  const disableMutation = useMutation({
+    mutationFn: async (mapping: DisplayMapping) => {
+      await deleteMapping(mapping.id);
+      return mapping;
+    },
+    onSuccess: (mapping) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { disabled, ...stub } = mapping;
+      updateDisabledMappings([...disabledMappings, stub]);
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mapping disabled");
+    },
+    onError: () => toast.error("Failed to disable mapping"),
+  });
+
+  const enableMutation = useMutation({
+    mutationFn: async (mapping: DisplayMapping) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { disabled, ...stub } = mapping;
+      await createMapping(stub as Omit<StubMapping, "id" | "uuid">);
+      return mapping;
+    },
+    onSuccess: (mapping) => {
+      updateDisabledMappings(disabledMappings.filter((m) => m.id !== mapping.id));
+      queryClient.invalidateQueries({ queryKey: ["mappings"] });
+      toast.success("Mapping enabled");
+    },
+    onError: () => toast.error("Failed to enable mapping"),
+  });
+
+  const handleToggle = (mapping: DisplayMapping) => {
+    if (mapping.disabled) {
+      enableMutation.mutate(mapping);
+    } else {
+      disableMutation.mutate(mapping);
+    }
+  };
+
   const handleSave = (mapping: Partial<StubMapping>) => {
     if (editTarget?.id) {
       updateMutation.mutate({ id: editTarget.id, mapping });
@@ -151,8 +213,16 @@ export default function MappingsPage() {
       )}
       {data && (
         <MappingsTable
-          mappings={data.mappings}
+          mappings={[
+            ...data.mappings.map((m): DisplayMapping => ({ ...m, disabled: false })),
+            ...disabledMappings.map((m): DisplayMapping => ({ ...m, disabled: true })),
+          ]}
           savingId={saveSingleMutation.isPending ? saveSingleMutation.variables?.id ?? null : null}
+          togglingId={
+            disableMutation.isPending ? disableMutation.variables?.id ?? null
+            : enableMutation.isPending ? enableMutation.variables?.id ?? null
+            : null
+          }
           onEdit={(m) => {
             setEditTarget(m);
             setEditorOpen(true);
@@ -162,6 +232,7 @@ export default function MappingsPage() {
             setDeleteTarget(m);
           }}
           onSave={(m) => saveSingleMutation.mutate({ id: m.id, mapping: m })}
+          onToggle={handleToggle}
         />
       )}
 
@@ -178,7 +249,14 @@ export default function MappingsPage() {
         title={`Delete "${deleteTargetLabelRef.current}"?`}
         description="This will permanently remove the stub from WireMock."
         onConfirm={() => {
-          if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+          if (deleteTarget) {
+            if (deleteTarget.disabled) {
+              updateDisabledMappings(disabledMappings.filter((m) => m.id !== deleteTarget.id));
+              toast.success("Mapping deleted");
+            } else {
+              deleteMutation.mutate(deleteTarget.id);
+            }
+          }
           setDeleteTarget(null);
         }}
         onCancel={() => setDeleteTarget(null)}

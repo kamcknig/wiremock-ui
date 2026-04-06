@@ -55,6 +55,11 @@ export interface ResponseDefinition {
   fault?: string;
 }
 
+/** A stub mapping extended with client-side disabled state. */
+export interface DisplayMapping extends StubMapping {
+  disabled?: boolean;
+}
+
 /** Paginated list of stub mappings returned by GET /__admin/mappings. */
 export interface MappingsResponse {
   mappings: StubMapping[];
